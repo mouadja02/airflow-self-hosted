@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import aws_aip_docs_scraper as scraper
+import pinecone_upsert_helper as pc_helper
 
 
 class ScopeAndConfigTests(unittest.TestCase):
@@ -312,6 +313,63 @@ class PipelineTaskTests(unittest.TestCase):
                 saved_registry = mock_var.set.call_args.args[1]
                 self.assertIn(pages[0]["url"], saved_registry)
                 self.assertFalse(staging.exists())
+
+
+class PineconeResilientUpsertTests(unittest.TestCase):
+    def test_compact_vector_and_byte_budgeted_batching(self):
+        vec = {
+            "id": "v1",
+            "values": [0.1234567890123456] * 1536,
+            "metadata": {"url": "https://example.com/a", "text": "x" * 2000},
+        }
+        compacted = pc_helper.compact_vector(vec)
+        self.assertEqual(compacted["values"][0], 0.1234568)
+        raw_bytes = pc_helper.estimate_vector_json_bytes(vec)
+        compact_bytes = pc_helper.estimate_vector_json_bytes(compacted)
+        self.assertLess(compact_bytes, raw_bytes * 0.65)
+
+        vectors = [dict(vec, id=f"v{i}") for i in range(60)]
+        batches = pc_helper.build_sized_batches(
+            vectors,
+            max_vectors=25,
+            max_payload_bytes=300_000,
+        )
+        self.assertGreater(len(batches), 2)
+        self.assertEqual(sum(len(b) for b, _ in batches), 60)
+        for batch, payload_bytes in batches:
+            self.assertLessEqual(len(batch), 25)
+            self.assertLessEqual(payload_bytes, 300_000)
+
+    @patch.object(pc_helper.time, "sleep")
+    def test_upsert_splits_batch_on_persistent_timeout(self, _mock_sleep):
+        seen_sizes = []
+
+        class FlakyIndex:
+            def upsert(self, vectors):
+                seen_sizes.append(len(vectors))
+                if len(vectors) > 2:
+                    raise TimeoutError("The write operation timed out")
+
+        vectors = [
+            {"id": f"id-{i}", "values": [0.1, 0.2], "metadata": {"url": f"https://example.com/{i}"}}
+            for i in range(4)
+        ]
+        count, urls = pc_helper.upsert_vectors_resilient(
+            FlakyIndex(),
+            vectors,
+            max_vectors=4,
+            max_retries=2,
+            pause_seconds=0,
+        )
+        self.assertEqual(count, 4)
+        self.assertEqual(len(urls), 4)
+        # 2 retries at size 4, then bisected into 2 + 2
+        self.assertEqual(seen_sizes, [4, 4, 2, 2])
+
+    @patch.object(pc_helper, "Pinecone")
+    def test_create_pinecone_client_passes_extended_timeout(self, mock_pinecone):
+        pc_helper.create_pinecone_client(api_key="test-key", timeout=120.0)
+        mock_pinecone.assert_called_once_with(api_key="test-key", timeout=120.0)
 
 
 if __name__ == "__main__":

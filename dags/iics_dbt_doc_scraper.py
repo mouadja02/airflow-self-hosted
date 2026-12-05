@@ -20,8 +20,9 @@ import os
 import xml.etree.ElementTree as ET
 from bs4 import BeautifulSoup
 import time
-from pinecone import Pinecone, ServerlessSpec
+from pinecone import ServerlessSpec
 from openai import OpenAI
+from pinecone_upsert_helper import create_pinecone_client, upsert_vectors_resilient
 import hashlib
 import re
 
@@ -219,8 +220,7 @@ IICS_RELEVANT_TOPICS = [
 # ---------------------------------------------------------------------------
 
 def get_pinecone_client():
-    api_key = os.environ.get("PINECONE_API_KEY")
-    return Pinecone(api_key=api_key)
+    return create_pinecone_client()
 
 
 def get_openai_client():
@@ -614,24 +614,14 @@ def update_pinecone(**context):
     dbt_chunks_list = [c for c in chunks_to_upsert if c["metadata"]["type"] == "dbt"]
     iics_chunks_list = [c for c in chunks_to_upsert if c["metadata"]["type"] == "iics"]
 
-    # Batch upsert helper
-    def _batch_upsert(index, chunks, label):
-        batch_size = 100
-        total_batches = (len(chunks) + batch_size - 1) // batch_size
-        for i in range(0, len(chunks), batch_size):
-            batch = chunks[i : i + batch_size]
-            index.upsert(vectors=batch)
-            print(f"[{label}] Upserted batch {i // batch_size + 1}/{total_batches}")
-            time.sleep(1)
+    # Resilient byte-budgeted batch upsert
+    dbt_chunks, _ = upsert_vectors_resilient(dbt_index, dbt_chunks_list, label=dbt_index_name)
+    iics_chunks, _ = upsert_vectors_resilient(iics_index, iics_chunks_list, label=iics_index_name)
 
-    _batch_upsert(dbt_index, dbt_chunks_list, dbt_index_name)
-    _batch_upsert(iics_index, iics_chunks_list, iics_index_name)
+    total_upserted = dbt_chunks + iics_chunks
+    print(f"Upserted {total_upserted} vectors total → {dbt_chunks} to '{dbt_index_name}', {iics_chunks} to '{iics_index_name}'")
 
-    dbt_chunks = len(dbt_chunks_list)
-    iics_chunks = len(iics_chunks_list)
-    print(f"Upserted {len(chunks_to_upsert)} vectors total → {dbt_chunks} to '{dbt_index_name}', {iics_chunks} to '{iics_index_name}'")
-
-    return len(chunks_to_upsert)
+    return total_upserted
 
 
 # ---------------------------------------------------------------------------

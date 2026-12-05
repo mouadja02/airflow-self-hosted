@@ -18,8 +18,9 @@ import os
 import xml.etree.ElementTree as ET
 from bs4 import BeautifulSoup
 import time
-from pinecone import Pinecone, ServerlessSpec
+from pinecone import ServerlessSpec
 from openai import OpenAI
+from pinecone_upsert_helper import create_pinecone_client, upsert_vectors_resilient
 import hashlib
 import re
 
@@ -256,8 +257,7 @@ SAA_RELEVANT_TOPICS = [
 
 def get_pinecone_client():
     """Initialize Pinecone client"""
-    api_key = os.environ.get("PINECONE_API_KEY")
-    return Pinecone(api_key=api_key)
+    return create_pinecone_client()
 
 
 def get_openai_client():
@@ -573,17 +573,16 @@ def update_pinecone(**context):
             # Rate limiting for OpenAI API
             time.sleep(0.1)
     
-    # Batch upsert to Pinecone
-    batch_size = 100
-    for i in range(0, len(chunks_to_upsert), batch_size):
-        batch = chunks_to_upsert[i:i + batch_size]
-        index.upsert(vectors=batch)
-        print(f"Upserted batch {i // batch_size + 1}/{(len(chunks_to_upsert) // batch_size) + 1}")
-        time.sleep(1)
+    # Resilient byte-budgeted batch upsert to Pinecone
+    upserted_count, _ = upsert_vectors_resilient(
+        index,
+        chunks_to_upsert,
+        label=index_name,
+    )
     
-    print(f"Successfully upserted {len(chunks_to_upsert)} vectors to Pinecone")
+    print(f"Successfully upserted {upserted_count} vectors to Pinecone")
     
-    return len(chunks_to_upsert)
+    return upserted_count
 
 
 def update_scraped_urls_variable(**context):

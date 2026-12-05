@@ -32,8 +32,15 @@ from airflow.operators.python import PythonOperator
 from airflow.sdk import Variable
 from bs4 import BeautifulSoup
 from openai import OpenAI
-from pinecone import Pinecone, ServerlessSpec
+from pinecone import ServerlessSpec
 import requests
+
+from pinecone_upsert_helper import (
+    DEFAULT_MAX_PAYLOAD_BYTES,
+    DEFAULT_MAX_VECTORS_PER_BATCH,
+    create_pinecone_client,
+    upsert_vectors_resilient,
+)
 
 # ---------------------------------------------------------------------------
 # DAG configuration
@@ -68,7 +75,8 @@ MAX_CHUNK_CHARS = 2600
 CHUNK_OVERLAP_CHARS = 250
 MAX_METADATA_TEXT_CHARS = 3500
 EMBEDDING_BATCH_SIZE = 32
-PINECONE_UPSERT_BATCH_SIZE = 100
+PINECONE_UPSERT_BATCH_SIZE = DEFAULT_MAX_VECTORS_PER_BATCH
+PINECONE_MAX_PAYLOAD_BYTES = DEFAULT_MAX_PAYLOAD_BYTES
 STAGING_DIR = os.environ.get("AWS_AIP_STAGING_DIR", "/opt/airflow/logs/aws_aip_staging")
 
 # Global skip patterns to exclude noisy / non-exam-useful pages
@@ -1394,8 +1402,7 @@ def build_document_chunks(scraped_pages):
 # Client factories & staging helpers
 # ---------------------------------------------------------------------------
 def get_pinecone_client():
-    api_key = os.environ.get("PINECONE_API_KEY")
-    return Pinecone(api_key=api_key)
+    return create_pinecone_client()
 
 
 def get_openai_client():
@@ -1666,15 +1673,13 @@ def update_pinecone(**context):
                     print(f"  Skipping chunk {chunk['id']} ({chunk['url']}): {item_exc}")
         time.sleep(0.15)
 
-    total_batches = (len(vectors_to_upsert) + PINECONE_UPSERT_BATCH_SIZE - 1) // PINECONE_UPSERT_BATCH_SIZE
-    upserted_urls = set()
-    for idx in range(0, len(vectors_to_upsert), PINECONE_UPSERT_BATCH_SIZE):
-        batch = vectors_to_upsert[idx : idx + PINECONE_UPSERT_BATCH_SIZE]
-        index.upsert(vectors=batch)
-        for vec in batch:
-            upserted_urls.add(vec["metadata"]["url"])
-        print(f"Upserted batch {idx // PINECONE_UPSERT_BATCH_SIZE + 1}/{total_batches}")
-        time.sleep(0.5)
+    upserted_count, upserted_urls = upsert_vectors_resilient(
+        index,
+        vectors_to_upsert,
+        label=index_name,
+        max_vectors=PINECONE_UPSERT_BATCH_SIZE,
+        max_payload_bytes=PINECONE_MAX_PAYLOAD_BYTES,
+    )
 
     indexed_pages = [
         {
@@ -1690,11 +1695,11 @@ def update_pinecone(**context):
     ]
 
     print(
-        f"Successfully upserted {len(vectors_to_upsert)} vectors across "
+        f"Successfully upserted {upserted_count} vectors across "
         f"{len(indexed_pages)} pages to Pinecone index '{index_name}'"
     )
     context["task_instance"].xcom_push(key="indexed_pages", value=indexed_pages)
-    return len(vectors_to_upsert)
+    return upserted_count
 
 
 # ---------------------------------------------------------------------------
