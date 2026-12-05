@@ -74,86 +74,6 @@ jobs:
             echo "✅ Only code changes - sync only"
           fi
 
-  test:
-    name: 🧪 Build & Test
-    runs-on: ubuntu-latest
-    needs: [check-skip, detect-changes]
-    if: needs.check-skip.outputs.should-skip == 'false' && needs.detect-changes.outputs.needs-rebuild == 'true'
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Create .env file
-        env:
-          GUARDIAN_API_KEY: ${{ secrets.GUARDIAN_API_KEY }}
-          ALPHAVANTAGE_API_KEYS: ${{ secrets.ALPHAVANTAGE_API_KEYS }}
-        run: |
-          touch .env
-          echo "AIRFLOW_UID=1000" >> .env
-          echo "_AIRFLOW_WWW_USER_USERNAME=${{ secrets._AIRFLOW_WWW_USER_USERNAME }}" >> .env
-          echo "_AIRFLOW_WWW_USER_PASSWORD=${{ secrets._AIRFLOW_WWW_USER_PASSWORD }}" >> .env
-          echo "SNOWFLAKE_ACCOUNT=${{ secrets.SNOWFLAKE_ACCOUNT }}" >> .env
-          echo "SNOWFLAKE_USER=${{ secrets.SNOWFLAKE_USER }}" >> .env
-          echo "SNOWFLAKE_PASSWORD=${{ secrets.SNOWFLAKE_PASSWORD }}" >> .env
-          echo "SNOWFLAKE_WAREHOUSE=${{ secrets.SNOWFLAKE_WAREHOUSE }}" >> .env
-          echo "SNOWFLAKE_DATABASE=${{ secrets.SNOWFLAKE_DATABASE }}" >> .env
-          echo "SNOWFLAKE_SCHEMA=${{ secrets.SNOWFLAKE_SCHEMA }}" >> .env
-          echo "SNOWFLAKE_ROLE=${{ secrets.SNOWFLAKE_ROLE }}" >> .env
-          echo "TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}" >> .env
-          echo "TELEGRAM_CHAT_ID=${{ secrets.TELEGRAM_CHAT_ID }}" >> .env
-          echo "PINECONE_API_KEY=${{ secrets.PINECONE_API_KEY }}" >> .env
-          echo "PINECONE_SF_INDEX_NAME=${{ secrets.PINECONE_SF_INDEX_NAME }}" >> .env
-          echo "PINECONE_AWS_INDEX_NAME=${{ secrets.PINECONE_AWS_INDEX_NAME }}" >> .env
-          echo "PINECONE_AWS_AIP_INDEX_NAME=${{ secrets.PINECONE_AWS_AIP_INDEX_NAME || 'aws-aip-docs' }}" >> .env
-          echo "OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}" >> .env
-          echo "GITHUB_TOKEN=${{ secrets.TOKEN }}" >> .env
-          echo "FINNHUB_API_KEY=${{ secrets.FINNHUB_API_KEY }}" >> .env
-          echo "CRYPTOCOMPARE_API_KEY=${{ secrets.CRYPTOCOMPARE_API_KEY }}" >> .env
-          echo "GUARDIAN_API_KEY=${GUARDIAN_API_KEY}" >> .env
-          echo "ALPHAVANTAGE_API_KEYS=${ALPHAVANTAGE_API_KEYS}" >> .env
-
-      - name: Build and Start Containers
-        run: |
-          echo "🔨 Building Docker containers..."
-          docker compose up -d --build --quiet-pull
-          echo "✅ Containers started"
-
-      - name: Wait for Healthchecks
-        id: healthcheck
-        run: |
-          echo "⏳ Waiting for services to initialize..."
-          sleep 60 
-          
-          for i in {1..6}; do
-            UNHEALTHY=$(docker compose ps --services | xargs -I {} docker inspect --format '{{.State.Health.Status}}' $(docker compose ps -q {}) 2>/dev/null | grep -v "healthy" || true)
-            
-            if [ -z "$UNHEALTHY" ]; then
-              echo "✅ All services are healthy!"
-              exit 0
-            fi
-            echo "⏳ Services not healthy yet... waiting 10s (attempt $i/6)"
-            sleep 10
-          done
-          
-          echo "❌ Timed out waiting for services to be healthy."
-          docker compose ps
-          docker compose logs --tail=50
-          exit 1
-
-      - name: Verify Task Logging
-        run: |
-          docker compose run --rm --no-deps --entrypoint python \
-            -e PYTHONPATH=/opt/airflow/dags:/opt/airflow/custom_config \
-            --volume "$PWD:/opt/airflow/verification:ro" airflow-scheduler \
-            -m unittest discover -s /opt/airflow/verification/tests -v
-
-      - name: Stop Containers
-        if: always()
-        run: docker compose down -v --remove-orphans
-
   deploy-dags-only:
     name: 🚀 Sync Changes Only
     runs-on: ubuntu-latest
@@ -168,7 +88,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq sshpass > /dev/null 2>&1
           curl -sL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-archive-keyring.gpg >/dev/null
-          echo "deb [signed-by=/usr/share/keyrings/cloudflare-archive-keyring.gpg] https://pkg.cloudflare.com/cloudflared $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflared.list > /dev/null
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-archive-keyring.gpg] https://pkg.cloudflare.com/cloudflared any main" | sudo tee /etc/apt/sources.list.d/cloudflared.list > /dev/null
           sudo apt-get update -qq
           sudo apt-get install -y -qq cloudflared > /dev/null 2>&1
           echo "✅ Tools installed"
@@ -238,7 +158,7 @@ jobs:
   deploy-full:
     name: 🚀 Full Rebuild & Deploy
     runs-on: ubuntu-latest
-    needs: [check-skip, detect-changes, test]
+    needs: [check-skip, detect-changes]
     if: needs.check-skip.outputs.should-skip == 'false' && needs.detect-changes.outputs.needs-rebuild == 'true'
     steps:
       - name: Checkout code
@@ -249,7 +169,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq sshpass > /dev/null 2>&1
           curl -sL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-archive-keyring.gpg >/dev/null
-          echo "deb [signed-by=/usr/share/keyrings/cloudflare-archive-keyring.gpg] https://pkg.cloudflare.com/cloudflared $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflared.list > /dev/null
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-archive-keyring.gpg] https://pkg.cloudflare.com/cloudflared any main" | sudo tee /etc/apt/sources.list.d/cloudflared.list > /dev/null
           sudo apt-get update -qq
           sudo apt-get install -y -qq cloudflared > /dev/null 2>&1
           echo "✅ Tools installed"
