@@ -107,6 +107,7 @@ jobs:
           echo "PINECONE_API_KEY=${{ secrets.PINECONE_API_KEY }}" >> .env
           echo "PINECONE_SF_INDEX_NAME=${{ secrets.PINECONE_SF_INDEX_NAME }}" >> .env
           echo "PINECONE_AWS_INDEX_NAME=${{ secrets.PINECONE_AWS_INDEX_NAME }}" >> .env
+          echo "PINECONE_AWS_AIP_INDEX_NAME=${{ secrets.PINECONE_AWS_AIP_INDEX_NAME || 'aws-aip-docs' }}" >> .env
           echo "OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}" >> .env
           echo "GITHUB_TOKEN=${{ secrets.TOKEN }}" >> .env
           echo "FINNHUB_API_KEY=${{ secrets.FINNHUB_API_KEY }}" >> .env
@@ -286,6 +287,7 @@ jobs:
           echo "PINECONE_API_KEY=${{ secrets.PINECONE_API_KEY }}" >> .env
           echo "PINECONE_SF_INDEX_NAME=${{ secrets.PINECONE_SF_INDEX_NAME }}" >> .env
           echo "PINECONE_AWS_INDEX_NAME=${{ secrets.PINECONE_AWS_INDEX_NAME }}" >> .env
+          echo "PINECONE_AWS_AIP_INDEX_NAME=${{ secrets.PINECONE_AWS_AIP_INDEX_NAME || 'aws-aip-docs' }}" >> .env
           echo "OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}" >> .env
           echo "GITHUB_TOKEN=${{ secrets.TOKEN }}" >> .env
           echo "FINNHUB_API_KEY=${{ secrets.FINNHUB_API_KEY }}" >> .env

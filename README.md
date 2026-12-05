@@ -56,8 +56,9 @@ This project provides a **complete self-hosted Airflow infrastructure** deployed
 | DAG | File | Schedule | Description |
 |-----|------|----------|-------------|
 | `snowflake_docs_scraper` | `snowflake_docs_db_dag.py` | Weekly Sun 02:00 UTC | Scrapes Snowflake docs, generates OpenAI embeddings, stores in Pinecone for SnowPro Core exam RAG |
-| `aws_saa_docs_scraper` | `aws_saa_docs_scraper.py` | Weekly | Scrapes AWS SAA documentation, generates embeddings, stores in Pinecone for SAA certification RAG |
-| `dbt_iics_docs_scraper` | `iics_dbt_doc_scraper.py` | Weekly | Scrapes dbt and IICS documentation for a RAG agent focused on IICS-to-dbt migration |
+| `aws_saa_docs_scraper` | `aws_saa_docs_scraper.py` | Weekly Sun 03:00 UTC | Scrapes AWS SAA documentation, generates embeddings, stores in Pinecone for SAA certification RAG |
+| `dbt_iics_docs_scraper` | `iics_dbt_doc_scraper.py` | Weekly Sun 04:00 UTC | Scrapes dbt and IICS documentation for a RAG agent focused on IICS-to-dbt migration |
+| `aws_aip_docs_scraper` | `aws_aip_docs_scraper.py` | Weekly Sun 05:00 UTC | Scrapes AWS Generative AI Developer – Professional (AIP-C01) docs (Bedrock, AgentCore, Nova, Well-Architected GenAI/Agentic Lenses, Prescriptive Guidance, Strands, Agent Squad, MCP, and in-scope AWS services) in 3 priority tiers into Pinecone |
 
 ### Infrastructure / Utilities
 
@@ -83,6 +84,7 @@ airflow-self-hosted/
 │   ├── bitcoin_news_dag.py                   # Guardian + Finnhub + AlphaVantage news
 │   ├── snowflake_docs_db_dag.py              # Snowflake docs → Pinecone RAG
 │   ├── aws_saa_docs_scraper.py               # AWS SAA docs → Pinecone RAG
+│   ├── aws_aip_docs_scraper.py               # AWS GenAI Developer Pro (AIP-C01) docs → Pinecone RAG
 │   ├── iics_dbt_doc_scraper.py               # dbt + IICS docs → Pinecone RAG
 │   └── snowflake_migrate_dag.py              # Snowflake trial account migration
 ├── config/
@@ -175,9 +177,11 @@ ALPHAVANTAGE_API_KEYS=["KEY1","KEY2","KEY3"]
 
 # RAG / Embeddings (for doc scrapers)
 OPENAI_API_KEY=your_openai_api_key
+OPENAI_EMBEDDING_MODEL=text-embedding-ada-002
 PINECONE_API_KEY=your_pinecone_api_key
 PINECONE_SF_INDEX_NAME=your_snowflake_docs_index
 PINECONE_AWS_INDEX_NAME=your_aws_docs_index
+PINECONE_AWS_AIP_INDEX_NAME=aws-aip-docs
 
 # GitHub dataset publishing (for btc_dataset_github_sync_dag)
 GITHUB_USERNAME=your_github_username
